@@ -1,0 +1,69 @@
+version: '3.9'
+
+# ============================================================
+# Docker Compose for Products API + PostgreSQL
+# Usage:
+#   docker compose up -d           → start all services
+#   docker compose down -v         → stop and remove volumes
+#   docker compose logs -f api     → stream API logs
+# ============================================================
+
+services:
+
+  # ── PostgreSQL Database ──────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: products_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       product_service
+      POSTGRES_USER:     ${DB_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-prashanth_rapolu}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-postgres} -d product_service"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - products_net
+
+  # ── Spring Boot API ──────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: product_service
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL:      jdbc:postgresql://db:5432/product_service
+      DB_USERNAME:                ${DB_USERNAME:-postgres}
+      DB_PASSWORD:                ${DB_PASSWORD:-prashanth_rapolu}
+      JWT_SECRET:                 ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      SPRING_PROFILES_ACTIVE:     default
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - products_net
+
+volumes:
+  postgres_data:
+    name: products_postgres_data
+
+networks:
+  products_net:
+    name: products_network
+    driver: bridge
